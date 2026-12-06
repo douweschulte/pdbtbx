@@ -7,6 +7,8 @@ All versions are properly annotated on [github](https://github.com/douweschulte/
 * Added `Atom::id` (Thanks to hfswetton)
 * Added bond inference (Thanks to David-OConnor)
 * Updated mismatched symmetry group error to warning (Thanks to David-OConnor)
+* Fixed `PDB::bonds` panicking on a cloned `PDB` or after removing a bonded atom, cloning a `PDB` now keeps its bonds
+* Fixed `PDB::join` dropping the bonds of the joined `PDB`, and equal PDBs with bonds comparing as unequal
 * Removed dependency doc_cfg to prevent double dependencies in the tree
 * Moved the `PDBError` into a separate crate (shared with another project: rusteomics/mzcore).
   This changes quite a lot of the exposed API but should be relatively easy to adapt to.
