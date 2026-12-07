@@ -12,6 +12,7 @@ use indexmap::IndexMap;
 use crate::{structs::*, validate::*, ErrorLevel, ReadOptions, StrictnessLevel};
 
 use super::{lexer::*, lexitem::*, temporary_structs::*, validate::*};
+use crate::read::bonds::{add_bonds, BondPartner, BondRecord};
 
 /// Parse the given file into a PDB struct.
 /// Returns a `BoxedError` if a `BreakingError` is found. Otherwise, it returns the PDB with all errors/warnings found while parsing it.
@@ -429,7 +430,9 @@ where
                         }
                     }
                     item @ LexItem::Modres(..) => modifications.push((line_context.clone(), item)),
-                    item @ LexItem::SSBond(..) => bonds.push((line_context.clone(), item)),
+                    item @ (LexItem::SSBond(..) | LexItem::Link(..)) => {
+                        bonds.push((line_context.clone(), item));
+                    }
                     LexItem::Master(
                         num_remark,
                         num_empty,
@@ -620,7 +623,12 @@ where
         .map(BoxedError::to_owned),
     );
     combine_errors(&mut errors, add_modifications(&mut pdb, modifications));
-    combine_errors(&mut errors, add_bonds(&mut pdb, bonds));
+    let atoms_filtered =
+        options.discard_hydrogens || !options.parsing_level.atom || !options.parsing_level.hetatm;
+    combine_errors(
+        &mut errors,
+        add_bonds(&mut pdb, bond_records(bonds), atoms_filtered),
+    );
     combine_errors(&mut errors, validate(&pdb));
 
     if errors.iter().any(|e| e.get_kind().is_error(options.level)) {
@@ -676,57 +684,48 @@ fn add_modifications(
     errors
 }
 
-/// Adds all bonds to the PDB, has to be done after all Atoms are already in place
-#[allow(clippy::unwrap_used)]
-fn add_bonds(
-    pdb: &mut PDB,
-    bonds: Vec<(Context<'static>, LexItem)>,
-) -> Vec<BoxedError<'static, ErrorLevel>> {
-    let mut errors = Vec::new();
-    for (context, bond) in bonds {
-        match bond {
+/// Get the bonds from all SSBOND and LINK records
+fn bond_records(bonds: Vec<(Context<'static>, LexItem)>) -> Vec<BondRecord> {
+    bonds
+        .into_iter()
+        .map(|(context, item)| match item {
             LexItem::SSBond(atom1, atom2, ..) => {
-                let find = |atom: (String, isize, Option<String>, String)| {
-                    pdb.chains()
-                        .find(|c| c.id() == atom.3)
-                        .and_then(|c| {
-                            c.residues()
-                                .find(|r| {
-                                    r.serial_number() == atom.1
-                                        && r.insertion_code() == atom.2.as_deref()
-                                })
-                                .map(|r| {
-                                    r.conformers().find(|c| c.name() == atom.0).map(|c| {
-                                        c.atoms().find(|a| a.name() == "SG").map(Atom::counter)
-                                    })
-                                })
-                        })
-                        .flatten()
-                        .flatten()
+                let partner = |(res_name, res_serial, insertion, chain): (
+                    String,
+                    isize,
+                    Option<String>,
+                    String,
+                )| BondPartner {
+                    chain,
+                    residue: (res_serial, insertion),
+                    conformer: (res_name, None),
+                    atom: "SG".to_string(),
                 };
-                let ref1 = find(atom1);
-                let ref2 = find(atom2);
-
-                if let (Some(counter1), Some(counter2)) = (ref1, ref2) {
-                    pdb.add_bond_counters(counter1, counter2, Bond::Disulfide);
-                } else {
-                    combine_error(
-                        &mut errors,
-                        BoxedError::new(
-                            ErrorLevel::InvalidatingError,
-                            "Could not find a bond partner",
-                            "One of the atoms could not be found while parsing a disulfide bond.",
-                            context,
-                        ),
-                    );
+                BondRecord {
+                    context,
+                    partners: (partner(atom1), partner(atom2)),
+                    bond: Some(Bond::Disulfide),
+                }
+            }
+            LexItem::Link(atom1, atom2, ..) => {
+                let partner =
+                    |(name, alt_loc, res_name, res_serial, insertion, chain)| BondPartner {
+                        chain,
+                        residue: (res_serial, insertion),
+                        conformer: (res_name, alt_loc),
+                        atom: name,
+                    };
+                BondRecord {
+                    context,
+                    partners: (partner(atom1), partner(atom2)),
+                    bond: None,
                 }
             }
             _ => {
                 panic!(
-                    "Found an invalid element in the bonds list, it is not a valid bond LexItem"
+                    "Found an invalid element in the bonds list, it is not a LexItem::SSBond or LexItem::Link"
                 );
             }
-        }
-    }
-    errors
+        })
+        .collect()
 }

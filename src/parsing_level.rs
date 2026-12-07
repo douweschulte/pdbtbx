@@ -37,6 +37,7 @@ pub struct ParsingLevel {
     pub(crate) seqadv: bool,
     pub(crate) modres: bool,
     pub(crate) ssbond: bool,
+    pub(crate) link: bool,
 }
 
 impl Default for ParsingLevel {
@@ -66,6 +67,7 @@ impl Default for ParsingLevel {
             seqadv: true,
             modres: true,
             ssbond: true,
+            link: true,
         }
     }
 }
@@ -103,6 +105,7 @@ impl ParsingLevel {
             seqadv: false,
             modres: false,
             ssbond: false,
+            link: false,
         }
     }
 }
@@ -146,4 +149,5 @@ parsing_level_setters!(
     seqadv, set_seqadv;
     modres, set_modres;
     ssbond, set_ssbond;
+    link, set_link;
 );

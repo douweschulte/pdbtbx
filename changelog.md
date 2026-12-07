@@ -10,6 +10,9 @@ All versions are properly annotated on [github](https://github.com/douweschulte/
 * Removed dependency doc_cfg to prevent double dependencies in the tree
 * Moved the `PDBError` into a separate crate (shared with another project: rusteomics/mzcore).
   This changes quite a lot of the exposed API but should be relatively easy to adapt to.
+* Added reading bonds from PDB `LINK` records and mmCIF `_struct_conn` (including disulfide bonds), so PDB and mmCIF files both load with the same bonds
+* Fixed reading files with `SSBOND` records failing when atoms are filtered out (e.g. `ParsingLevel::set_atom(false)`)
+* Added `Element::is_metal`
 
 ### v0.12.0
 * Added unified file read logic, see `ReadOptions` (Thanks to y1zhou and OWisset)

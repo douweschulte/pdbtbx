@@ -404,6 +404,15 @@ impl Element {
     pub const fn electro_negativity(&self) -> Option<f64> {
         ELEMENT_ELECTRON_NEGATIVITY[self.atomic_number() - 1]
     }
+
+    /// Get whether the element is a metal. Every element except the nonmetals, the metalloids
+    /// (B, Si, Ge, As, Sb, Te), the noble gases, and At and Ts. Po counts as a metal.
+    pub const fn is_metal(&self) -> bool {
+        !matches!(
+            self.atomic_number(),
+            1 | 2 | 5..=10 | 14..=18 | 32..=36 | 51..=54 | 85 | 86 | 117 | 118
+        )
+    }
 }
 
 #[allow(clippy::use_debug)]
@@ -443,6 +452,16 @@ mod tests {
         assert_eq!(Element::Cl.to_string(), "Cl");
         let element: Element = "Cl".try_into().unwrap();
         assert_eq!(Element::Cl.atomic_number(), element.atomic_number());
+    }
+
+    #[test]
+    fn is_metal() {
+        for metal in [Element::Na, Element::Zn, Element::Po] {
+            assert!(metal.is_metal(), "{metal}");
+        }
+        for nonmetal in [Element::H, Element::Si, Element::Xe, Element::At] {
+            assert!(!nonmetal.is_metal(), "{nonmetal}");
+        }
     }
 }
 

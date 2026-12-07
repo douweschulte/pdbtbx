@@ -172,7 +172,7 @@ pub(crate) enum LexItem {
         String,
         String,
     ),
-    /// A disulfide bond
+    /// A SSBOND (disulfide bond)
     /// * Residue name 1 (CYS)
     /// * Residue serial number 1
     /// * Insertion code 1
@@ -187,6 +187,31 @@ pub(crate) enum LexItem {
     SSBond(
         (String, isize, Option<String>, String),
         (String, isize, Option<String>, String),
+        Option<(String, String, f64)>,
+    ),
+    /// A LINK between two atoms, other than a disulfide bond (see `SSBond`).
+    /// * Atom 1: atom name, alternate location, residue name, residue serial number, insertion code, chain id
+    /// * Atom 2: atom name, alternate location, residue name, residue serial number, insertion code, chain id
+    /// * Symmetry operation atom 1
+    /// * Symmetry operation atom 2
+    /// * Bond length
+    Link(
+        (
+            String,
+            Option<String>,
+            String,
+            isize,
+            Option<String>,
+            String,
+        ),
+        (
+            String,
+            Option<String>,
+            String,
+            isize,
+            Option<String>,
+            String,
+        ),
         Option<(String, String, f64)>,
     ),
     /// ENDMODEL, end of the current model
