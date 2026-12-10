@@ -30,6 +30,7 @@ As the main goal of this library is to allow access to the atomical data many me
 | MATRIX        |   ✔️   |   ✔️   | struct_ncs_oper            |
 | CRYSTAL       |   ✔️   |   ✔️   | cell + symmetry            |
 | MODEL         |   ✔️   |   ✔️   | atom_site                  |
+| SSBOND/LINK   |   〰️   |   〰️   | _struct_conn               |
 | MASTER        |  〰️   |   ❌   | _pdbx_database_PDB_master  |
 | SEQRES        |  〰️   |   ❌   | ?                          |
 | DBREF         |   ✔️   |   ❌   | pdbx_dbref                 |
@@ -41,7 +42,7 @@ As the main goal of this library is to allow access to the atomical data many me
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | Heterogen           | HET, HETNAM, HETSYN, FORMUL                                                                                                        | 🔍       |
 | Secondary structure | HELIX, SHEET                                                                                                                       | 🔍       |
-| Connectivity        | SSBOND, LINK, CISPEP, CONNECT                                                                                                      | 🔍       |
+| Connectivity        | SSBOND, LINK, CISPEP, CONNECT                                                                                                      | 〰️       |
 | Title               | OBSLTE, TITLE, SPLIT, CAVEAT, COMPND, SOURCE, KEYWDS, EXPDTA, NUMMDL, MDLTYP, AUTHOR, REVDAT, SPRSDE, JRNL, HEADER (other columns) | ❌       |
 | Misc.               | SITE                                                                                                                               | ❌       |
 
