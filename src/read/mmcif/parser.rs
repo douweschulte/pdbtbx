@@ -702,6 +702,7 @@ fn parse_bonds<'a>(
             format!("struct_conn.ptnr{n}_label_comp_id"),
             format!("struct_conn.pdbx_ptnr{n}_label_alt_id"),
             format!("struct_conn.ptnr{n}_label_atom_id"),
+            format!("struct_conn.ptnr{n}_symmetry"),
         ]
         .map(|name| column(&name))
     };
@@ -724,7 +725,7 @@ fn parse_bonds<'a>(
             })
         };
         let mut partners = columns.iter().map(
-            |&[auth_chain, chain, auth_residue, residue, insertion, conformer, alt_loc, atom]| {
+            |&[auth_chain, chain, auth_residue, residue, insertion, conformer, alt_loc, atom, symmetry]| {
                 Some(BondPartner {
                     chain: text(auth_chain).or_else(|| text(chain))?,
                     residue: (
@@ -733,6 +734,7 @@ fn parse_bonds<'a>(
                     ),
                     conformer: (text(conformer)?, text(alt_loc)),
                     atom: text(atom)?,
+                    symmetry: text(symmetry),
                 })
             },
         );

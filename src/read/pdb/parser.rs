@@ -689,35 +689,42 @@ fn bond_records(bonds: Vec<(Context<'static>, LexItem)>) -> Vec<BondRecord> {
     bonds
         .into_iter()
         .map(|(context, item)| match item {
-            LexItem::SSBond(atom1, atom2, ..) => {
+            LexItem::SSBond(atom1, atom2, extra) => {
                 let partner = |(res_name, res_serial, insertion, chain): (
                     String,
                     isize,
                     Option<String>,
                     String,
-                )| BondPartner {
+                ),
+                               symmetry| BondPartner {
                     chain,
                     residue: (res_serial, insertion),
                     conformer: (res_name, None),
                     atom: "SG".to_string(),
+                    symmetry,
                 };
+                let (symmetry1, symmetry2) = symmetry_operations(extra);
                 BondRecord {
                     context,
-                    partners: (partner(atom1), partner(atom2)),
+                    partners: (partner(atom1, symmetry1), partner(atom2, symmetry2)),
                     bond: Some(Bond::Disulfide),
                 }
             }
-            LexItem::Link(atom1, atom2, ..) => {
+            LexItem::Link(atom1, atom2, extra) => {
                 let partner =
-                    |(name, alt_loc, res_name, res_serial, insertion, chain)| BondPartner {
-                        chain,
-                        residue: (res_serial, insertion),
-                        conformer: (res_name, alt_loc),
-                        atom: name,
+                    |(name, alt_loc, res_name, res_serial, insertion, chain), symmetry| {
+                        BondPartner {
+                            chain,
+                            residue: (res_serial, insertion),
+                            conformer: (res_name, alt_loc),
+                            atom: name,
+                            symmetry,
+                        }
                     };
+                let (symmetry1, symmetry2) = symmetry_operations(extra);
                 BondRecord {
                     context,
-                    partners: (partner(atom1), partner(atom2)),
+                    partners: (partner(atom1, symmetry1), partner(atom2, symmetry2)),
                     bond: None,
                 }
             }
@@ -728,4 +735,11 @@ fn bond_records(bonds: Vec<(Context<'static>, LexItem)>) -> Vec<BondRecord> {
             }
         })
         .collect()
+}
+
+/// Get the symmetry operations of both atoms from the optional fields of a SSBOND or LINK record
+fn symmetry_operations(extra: Option<(String, String, f64)>) -> (Option<String>, Option<String>) {
+    extra.map_or((None, None), |(symmetry1, symmetry2, _)| {
+        (Some(symmetry1), Some(symmetry2))
+    })
 }
