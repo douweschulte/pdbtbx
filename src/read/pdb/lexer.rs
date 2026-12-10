@@ -182,6 +182,13 @@ pub(crate) fn lex_line(
                     Ok((LexItem::Empty(), Vec::new()))
                 }
             }
+            (false, "LINK  ") => {
+                if options.parsing_level.link {
+                    Ok(lex_link(linenumber, line))
+                } else {
+                    Ok((LexItem::Empty(), Vec::new()))
+                }
+            }
             (_, "ENDMDL") => Ok((LexItem::EndModel(), Vec::new())),
             (_, "TER   ") => Ok((LexItem::TER(), Vec::new())),
             (_, "END   ") => Ok((LexItem::End(), Vec::new())),
@@ -832,6 +839,40 @@ fn lex_ssbond(linenumber: u32, line: &str) -> (LexItem, Vec<BoxedError<'static, 
         ),
         errors,
     )
+}
+
+/// Parse a `LINK` line into the corresponding `LexItem`
+fn lex_link(linenumber: u32, line: &str) -> (LexItem, Vec<BoxedError<'static, ErrorLevel>>) {
+    let mut errors = Vec::new();
+    let optional_char = |position: usize| match line.as_bytes().get(position) {
+        Some(b' ') | None => None,
+        Some(c) => Some(String::from(*c as char)),
+    };
+    // The fields for the second atom are at the same positions as for the first atom, offset by 30
+    let mut atom = |offset: usize| {
+        (
+            parse(linenumber, line, 12 + offset..16 + offset, &mut errors),
+            optional_char(16 + offset),
+            parse(linenumber, line, 17 + offset..20 + offset, &mut errors),
+            parse(linenumber, line, 22 + offset..26 + offset, &mut errors),
+            optional_char(26 + offset),
+            optional_char(21 + offset).unwrap_or_default(),
+        )
+    };
+    let atom_1 = atom(0);
+    let atom_2 = atom(30);
+
+    // The LINK record has optional fields for symmetry operators and distance
+    let extra = if line.len() >= 78 {
+        let sym1 = parse(linenumber, line, 59..65, &mut errors);
+        let sym2 = parse(linenumber, line, 66..72, &mut errors);
+        let distance: f64 = parse(linenumber, line, 73..78, &mut errors);
+        Some((sym1, sym2, distance))
+    } else {
+        None
+    };
+
+    (LexItem::Link(atom_1, atom_2, extra), errors)
 }
 
 /// Parse a field from a line, with `T::default()` as fall back, leave errors in the given mutable vec.

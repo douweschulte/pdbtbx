@@ -7,6 +7,7 @@ use context_error::{
 };
 
 use super::lexitem::*;
+use crate::read::bonds::{add_bonds, BondPartner, BondRecord};
 use crate::{
     structs::*, validate::*, ErrorLevel, ReadOptions, StrictnessLevel, TransformationMatrix,
 };
@@ -123,6 +124,10 @@ fn parse_mmcif_with_options(
     let mut errors: Vec<BoxedError<'static, ErrorLevel>> = Vec::new();
     let mut unit_cell = UnitCell::default();
     let mut mtrix_id = None;
+    let mut bonds = Vec::new();
+    // A `_struct_conn` with one row (a structure with one bond) is written as key/value items
+    // instead of a loop. Collect those items here and parse them as a one row loop at the end.
+    let mut single_struct_conn: Vec<(String, &Value)> = Vec::new();
 
     pdb.identifier = Some(input.name.clone());
 
@@ -132,6 +137,16 @@ fn parse_mmcif_with_options(
                 DataItem::Loop(multiple) => {
                     if multiple.header.contains(&"atom_site.group_PDB".to_string()) {
                         parse_atoms(multiple, &mut pdb, options)
+                    } else if multiple
+                        .header
+                        .contains(&"struct_conn.conn_type_id".to_string())
+                    {
+                        Some(parse_bonds(
+                            &multiple.header,
+                            multiple.data.iter().map(|row| row.iter().collect()),
+                            options,
+                            &mut bonds,
+                        ))
                     } else {
                         None
                     }
@@ -254,6 +269,10 @@ fn parse_mmcif_with_options(
                                 )
                             }
                         }
+                        s if s.starts_with("struct_conn.") => {
+                            single_struct_conn.push((single.name.clone(), &single.content));
+                            None
+                        }
                         _ => None,
                     }
                     .map(|e| vec![e])
@@ -270,7 +289,19 @@ fn parse_mmcif_with_options(
         pdb.unit_cell = Some(unit_cell);
     }
 
+    if !single_struct_conn.is_empty() {
+        let (header, row): (Vec<String>, Vec<&Value>) = single_struct_conn.into_iter().unzip();
+        combine_errors(
+            &mut errors,
+            parse_bonds(&header, std::iter::once(row), options, &mut bonds),
+        );
+    }
+
     reshuffle_conformers(&mut pdb);
+    combine_errors(
+        &mut errors,
+        add_bonds(&mut pdb, bonds, options.discard_hydrogens),
+    );
     combine_errors(&mut errors, validate(&pdb));
     if errors.iter().any(|e| e.get_kind().is_error(options.level)) {
         Err(errors)
@@ -635,6 +666,113 @@ fn parse_atoms(
     } else {
         Some(errors)
     }
+}
+
+/// Parse the bonds (`_struct_conn`), given as the column names and the rows.
+/// The chain and residue serial number are taken from the author defined columns if available,
+/// the same as for the atoms (see [`parse_atoms`]).
+fn parse_bonds<'a>(
+    header: &[String],
+    rows: impl Iterator<Item = Vec<&'a Value>>,
+    options: &ReadOptions,
+    bonds: &mut Vec<BondRecord>,
+) -> Vec<BoxedError<'static, ErrorLevel>> {
+    let mut errors = Vec::new();
+    if options.only_atomic_coords {
+        return errors;
+    }
+    let column = |name: &str| header.iter().position(|h| h == name);
+    let Some(type_column) = column("struct_conn.conn_type_id") else {
+        return vec![BoxedError::new(
+            ErrorLevel::InvalidatingError,
+            "Missing column in bond data",
+            "The above column is missing",
+            Context::default()
+                .lines(0, "struct_conn.conn_type_id")
+                .to_owned(),
+        )];
+    };
+    let partner_columns = |n: usize| {
+        [
+            format!("struct_conn.ptnr{n}_auth_asym_id"),
+            format!("struct_conn.ptnr{n}_label_asym_id"),
+            format!("struct_conn.ptnr{n}_auth_seq_id"),
+            format!("struct_conn.ptnr{n}_label_seq_id"),
+            format!("struct_conn.pdbx_ptnr{n}_PDB_ins_code"),
+            format!("struct_conn.ptnr{n}_label_comp_id"),
+            format!("struct_conn.pdbx_ptnr{n}_label_alt_id"),
+            format!("struct_conn.ptnr{n}_label_atom_id"),
+            format!("struct_conn.ptnr{n}_symmetry"),
+        ]
+        .map(|name| column(&name))
+    };
+    let columns = [partner_columns(1), partner_columns(2)];
+
+    for (index, row) in rows.enumerate() {
+        let context = Context::default()
+            .lines(0, format!("Bond data loop (_struct_conn) row: {index}"))
+            .to_owned();
+        let text = |column: Option<usize>| {
+            column.and_then(|c| get_text(row[c], &context, None).ok().flatten())
+        };
+        let mut number = |column: Option<usize>| {
+            column.and_then(|c| match get_isize(row[c], &context, Some(&header[c])) {
+                Ok(n) => n,
+                Err(e) => {
+                    errors.push(e.to_owned());
+                    None
+                }
+            })
+        };
+        let mut partners = columns.iter().map(
+            |&[auth_chain, chain, auth_residue, residue, insertion, conformer, alt_loc, atom, symmetry]| {
+                Some(BondPartner {
+                    chain: text(auth_chain).or_else(|| text(chain))?,
+                    residue: (
+                        number(auth_residue).or_else(|| number(residue))?,
+                        text(insertion),
+                    ),
+                    conformer: (text(conformer)?, text(alt_loc)),
+                    atom: text(atom)?,
+                    symmetry: text(symmetry),
+                })
+            },
+        );
+        let (Some(Some(first)), Some(Some(second))) = (partners.next(), partners.next()) else {
+            errors.push(BoxedError::new(
+                ErrorLevel::InvalidatingError,
+                "Incomplete bond",
+                "The chain, residue serial number, residue name, and atom name have to be given for both atoms of a bond.",
+                context,
+            ));
+            continue;
+        };
+        let Some(bond) = text(Some(type_column))
+            .as_deref()
+            .and_then(Bond::from_mmcif)
+        else {
+            errors.push(BoxedError::new(
+                ErrorLevel::GeneralWarning,
+                "Unknown bond type",
+                "This bond is skipped as its type (`_struct_conn.conn_type_id`) is not known.",
+                context,
+            ));
+            continue;
+        };
+        let parse = if bond == Bond::Disulfide {
+            options.parsing_level.ssbond
+        } else {
+            options.parsing_level.link
+        };
+        if parse {
+            bonds.push(BondRecord {
+                context,
+                partners: (first, second),
+                bond: Some(bond),
+            });
+        }
+    }
+    errors
 }
 
 /// Get the Textual content of the value, if available

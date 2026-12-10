@@ -1007,6 +1007,9 @@ impl<'a> PDB {
 
     /// Get the bonds in this PDB file. Runtime is `O(bonds_count * 2 * atom_count)` because it
     /// has to iterate over all atoms to prevent borrowing problems.
+    ///
+    /// Note: Bonds between different crystallographic symmetry copies (for example `1555` to
+    /// `2555`) cannot be represented and are skipped with a [`crate::ErrorLevel::GeneralWarning`].
     pub fn bonds(&self) -> impl DoubleEndedIterator<Item = (&Atom, &Atom, Bond)> + '_ {
         self.bonds.iter().map(move |(a, b, bond)| {
             (
